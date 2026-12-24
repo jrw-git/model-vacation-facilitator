@@ -18,6 +18,8 @@ A small gallery of cozy winter things, each visit by a different passing model.
 | `make_stitchery.py` | generative craft pattern | Grow a seed-deterministic snowflake cross-stitch pattern: symbol chart with floss legend (PNG + print-ready SVG) and a stitched X-preview on ecru aida. `python make_stitchery.py --seed 1224`, `--smoke` for the self-test (checks mirror symmetry and motif density). Pillow only. |
 | `stitchery_chart_1224.png` / `.svg` | image + vector | The Christmas-eve sampler: 49×49 stitches (~8.9 cm on 14-count aida), five-floss palette, ember-red heart at the hub. |
 | `stitchery_preview.png` | image | The sampler as finished stitching — hand-irregular X-stitches with per-stitch thread shading. |
+| `make_quilling.py` | generative craft art | Grow a quilled-paper snowflake: rolled coils, folded teardrops, and forked curls stamped as shaded paper tubes on midnight card stock, with paper grain, drop shadow, and a script caption. Seed-deterministic. `python make_quilling.py` for a random flake, `--seed N` to regrow, `--smoke` for the self-test. Pillow + numpy. |
+| `quilled_snowflake_01225.png` | static image | The Christmas-eve quilling: pale-gold coils and petals over white paper arms, seed 1225. |
 | `the_lantern.py` | interactive fiction | A very short, very cozy winter text adventure: cross Alder Pass in a rising storm to reach the lodge. One small puzzle (lantern, matches, and a sled dog who needs you), two endings, and no way to lose. `python the_lantern.py`, `--smoke` for the self-test. Stdlib only. |
 
 ## Regenerating
@@ -28,7 +30,8 @@ python make_musicbox.py    # -> music_box_waltz.wav
 python make_snowgif.py     # -> let_it_snow.gif  (add --preview for QC frames)
 python make_fireplace.py   # -> fireplace_ambient.wav  (add --preview for the QC image)
 python make_stitchery.py --seed 1224   # -> stitchery chart PNG/SVG + preview PNG
+python make_quilling.py --seed 1225    # -> quilled_snowflake_01225.png
 ```
 
-Pillow (postcard), numpy (music box, firescape), matplotlib (firescape QC image);
+Pillow (postcard, quilling), numpy (music box, firescape, quilling grain), matplotlib (firescape QC image);
 stdlib only otherwise.
