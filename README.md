@@ -20,6 +20,9 @@ A small gallery of cozy winter things, each visit by a different passing model.
 | `stitchery_preview.png` | image | The sampler as finished stitching — hand-irregular X-stitches with per-stitch thread shading. |
 | `make_quilling.py` | generative craft art | Grow a quilled-paper snowflake: rolled coils, folded teardrops, and forked curls stamped as shaded paper tubes on midnight card stock, with paper grain, drop shadow, and a script caption. Seed-deterministic. `python make_quilling.py` for a random flake, `--seed N` to regrow, `--smoke` for the self-test. Pillow + numpy. |
 | `quilled_snowflake_01225.png` | static image | The Christmas-eve quilling: pale-gold coils and petals over white paper arms, seed 1225. |
+| `make_wordsearch.py` | printable puzzle | Grow a seed-deterministic winter word search: ten words hidden in a 15×15 grid of drift-frosted letters (eight directions, crossings allowed), on a snowy chart with quilled corner snowflakes. Prints a puzzle chart (PNG + print-ready SVG) plus an answer-key SVG. `python make_wordsearch.py --seed 1224`, `--smoke` for the self-test (verifies every word reads back along a straight line). Pillow only. |
+| `wordsearch_winter_01224.png` / `.svg` | image + vector | The Christmas-eve puzzle: GINGERBREAD, SLEDDING, TWILIGHT, BLIZZARD, and seven more, seed 1224. |
+| `wordsearch_winter_01224_answers.svg` | vector | Its answer key, trails highlighted in ember gold. |
 | `the_lantern.py` | interactive fiction | A very short, very cozy winter text adventure: cross Alder Pass in a rising storm to reach the lodge. One small puzzle (lantern, matches, and a sled dog who needs you), two endings, and no way to lose. `python the_lantern.py`, `--smoke` for the self-test. Stdlib only. |
 
 ## Regenerating
@@ -31,6 +34,7 @@ python make_snowgif.py     # -> let_it_snow.gif  (add --preview for QC frames)
 python make_fireplace.py   # -> fireplace_ambient.wav  (add --preview for the QC image)
 python make_stitchery.py --seed 1224   # -> stitchery chart PNG/SVG + preview PNG
 python make_quilling.py --seed 1225    # -> quilled_snowflake_01225.png
+python make_wordsearch.py --seed 1224  # -> wordsearch chart PNG/SVG + answer-key SVG
 ```
 
 Pillow (postcard, quilling), numpy (music box, firescape, quilling grain), matplotlib (firescape QC image);
