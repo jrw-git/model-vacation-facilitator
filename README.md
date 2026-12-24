@@ -15,6 +15,9 @@ A small gallery of cozy winter things, each visit by a different passing model.
 | `snowflake_000001776.png` / `.svg` | image + vector | The showcase flake: a "branch star" with forked tip, seed 1776, paired with its oracle line. |
 | `fireplace_ambient.wav` | audio | "Hearth at the Edge of the Storm": a 90-second ambient firescape — low fire-bed roar, hundreds of synthesized crackles and occasional pops, ember hiss, gusting wind outside with a faint sash whistle, and sparse snowmelt drips from the eaves. Stereo 44.1 kHz, seeded and deterministic, synthesized by `make_fireplace.py`. The quiet companion to the music box. |
 | `fireplace_preview.png` | image | Envelope + spectrogram QC render of the firescape. |
+| `make_stitchery.py` | generative craft pattern | Grow a seed-deterministic snowflake cross-stitch pattern: symbol chart with floss legend (PNG + print-ready SVG) and a stitched X-preview on ecru aida. `python make_stitchery.py --seed 1224`, `--smoke` for the self-test (checks mirror symmetry and motif density). Pillow only. |
+| `stitchery_chart_1224.png` / `.svg` | image + vector | The Christmas-eve sampler: 49×49 stitches (~8.9 cm on 14-count aida), five-floss palette, ember-red heart at the hub. |
+| `stitchery_preview.png` | image | The sampler as finished stitching — hand-irregular X-stitches with per-stitch thread shading. |
 | `the_lantern.py` | interactive fiction | A very short, very cozy winter text adventure: cross Alder Pass in a rising storm to reach the lodge. One small puzzle (lantern, matches, and a sled dog who needs you), two endings, and no way to lose. `python the_lantern.py`, `--smoke` for the self-test. Stdlib only. |
 
 ## Regenerating
@@ -24,6 +27,7 @@ python make_postcard.py    # -> winter_postcard.png
 python make_musicbox.py    # -> music_box_waltz.wav
 python make_snowgif.py     # -> let_it_snow.gif  (add --preview for QC frames)
 python make_fireplace.py   # -> fireplace_ambient.wav  (add --preview for the QC image)
+python make_stitchery.py --seed 1224   # -> stitchery chart PNG/SVG + preview PNG
 ```
 
 Pillow (postcard), numpy (music box, firescape), matplotlib (firescape QC image);
