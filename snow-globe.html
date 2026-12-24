@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Let It Snow — A Tiny Snow Globe</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #070b1a; }
+  canvas { display: block; }
+  #hud {
+    position: fixed; left: 0; right: 0; bottom: 18px;
+    display: flex; justify-content: center; gap: 12px;
+    font-family: Georgia, 'Times New Roman', serif;
+    user-select: none; pointer-events: none;
+  }
+  #hud button {
+    pointer-events: auto;
+    background: rgba(20, 30, 60, 0.75);
+    color: #dce6ff; border: 1px solid rgba(160, 190, 255, 0.35);
+    padding: 8px 18px; border-radius: 999px;
+    font-family: inherit; font-size: 14px; letter-spacing: 0.5px;
+    cursor: pointer; backdrop-filter: blur(4px);
+    transition: background 0.2s, transform 0.1s;
+  }
+  #hud button:hover { background: rgba(40, 60, 110, 0.85); }
+  #hud button:active { transform: scale(0.96); }
+  #caption {
+    position: fixed; top: 22px; left: 0; right: 0; text-align: center;
+    color: rgba(220, 230, 255, 0.85);
+    font-family: Georgia, serif; font-style: italic; font-size: 18px;
+    letter-spacing: 1px; pointer-events: none;
+    text-shadow: 0 0 12px rgba(120, 160, 255, 0.5);
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="caption">let it snow&hellip;</div>
+<div id="hud">
+  <button id="toggleBtn">blizzard mode: off</button>
+  <button id="shakeBtn">shake the globe</button>
+</div>
+<script>
+'use strict';
+// ---------------------------------------------------------------------------
+// Pure snowflake physics (kept separate so it can be unit-smoke-tested
+// headlessly in Node with stubbed DOM).
+// ---------------------------------------------------------------------------
+function makeFlake(globe, opts) {
+  opts = opts || {};
+  // Spawn anywhere in the upper part of the globe.
+  const r = Math.sqrt(Math.random()) * globe.radius * 0.92;
+  const a = Math.random() * Math.PI * 2;
+  return {
+    x: globe.cx + Math.cos(a) * r,
+    y: globe.cy - Math.abs(Math.sin(a)) * r * 0.6 - globe.radius * 0.25,
+    vx: 0,
+    vy: 12 + Math.random() * 18,
+    size: 0.8 + Math.random() * 2.2,
+    sway: Math.random() * Math.PI * 2,
+    swaySpeed: 0.6 + Math.random() * 1.4,
+    drift: 0.4 + Math.random() * 0.8,
+    sparkle: Math.random() < 0.08,
+  };
+}
+
+function stepFlake(f, dt, t, wind, globe) {
+  // Gravity-ish fall with terminal velocity by size, plus sinusoidal sway
+  // and a global wind field with a gentle vertical turbulence term.
+  const terminal = 18 + f.size * 14;
+  f.vy += (terminal - f.vy) * Math.min(1, dt * 2.0);
+  f.sway += f.swaySpeed * dt;
+  const turb = Math.sin(t * 0.7 + f.sway * 1.3) * 6 * f.drift;
+  f.x += (Math.sin(f.sway) * 10 * f.drift + wind + turb * 0.2) * dt;
+  f.y += (f.vy + turb) * dt;
+
+  // Keep inside the globe: soft circular boundary.
+  const dx = f.x - globe.cx, dy = f.y - globe.cy;
+  const dist = Math.hypot(dx, dy);
+  const limit = globe.radius * 0.94;
+  if (dist > limit) {
+    const nx = dx / dist, ny = dy / dist;
+    f.x = globe.cx + nx * limit;
+    f.y = globe.cy + ny * limit;
+    // Reflect velocity softly along the normal.
+    const dot = f.vx * nx + f.vy * ny;
+    f.vx -= 1.4 * dot * nx;
+    f.vy -= 1.4 * dot * ny;
+    f.vx *= 0.5; f.vy *= 0.5;
+  }
+  return f;
+}
+
+function isFiniteFlake(f) {
+  return Number.isFinite(f.x) && Number.isFinite(f.y) &&
+         Number.isFinite(f.vx) && Number.isFinite(f.vy) &&
+         Number.isFinite(f.size);
+}
+
+// ---------------------------------------------------------------------------
+// Scene rendering (browser only)
+// ---------------------------------------------------------------------------
+if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  let W = 0, H = 0, globe = { cx: 0, cy: 0, radius: 0 };
+  let stars = [];
+  let flakes = [];
+  let wind = 0, targetWind = 0;
+  let blizzard = false;
+  let shakeImpulse = 0;
+  let t = 0, last = performance.now();
+  const mouse = { x: 0, y: 0, inside: false };
+
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+    globe.radius = Math.min(W, H) * 0.34;
+    globe.cx = W / 2;
+    globe.cy = H / 2 - H * 0.02;
+    stars = [];
+    for (let i = 0; i < 140; i++) {
+      stars.push({
+        x: Math.random() * W, y: Math.random() * H,
+        r: Math.random() * 1.4 + 0.3,
+        tw: Math.random() * Math.PI * 2,
+        sp: 0.5 + Math.random() * 2,
+      });
+    }
+    const n = blizzard ? 900 : 320;
+    flakes = [];
+    for (let i = 0; i < n; i++) {
+      const f = makeFlake(globe);
+      // Spread initial flakes vertically through the globe.
+      f.y = globe.cy - globe.radius + Math.random() * globe.radius * 1.9;
+      flakes.push(f);
+    }
+  }
+
+  function drawSky() {
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#05081a');
+    g.addColorStop(0.6, '#0b1230');
+    g.addColorStop(1, '#101a3f');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function drawStars() {
+    for (const s of stars) {
+      const a = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * s.sp + s.tw));
+      ctx.fillStyle = 'rgba(220,230,255,' + (a * 0.9).toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawMoon() {
+    const mx = globe.cx - globe.radius * 0.9;
+    const my = globe.cy - globe.radius * 1.15;
+    const r = globe.radius * 0.16;
+    ctx.save();
+    ctx.shadowColor = 'rgba(200,215,255,0.8)';
+    ctx.shadowBlur = 40;
+    ctx.fillStyle = '#e8eeff';
+    ctx.beginPath(); ctx.arc(mx, my, r, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    // Crescent bite.
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.beginPath(); ctx.arc(mx + r * 0.45, my - r * 0.25, r * 0.85, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  function drawBase() {
+    const bw = globe.radius * 1.5, bh = globe.radius * 0.34;
+    const bx = globe.cx - bw / 2, by = globe.cy + globe.radius * 0.86;
+    const g = ctx.createLinearGradient(bx, by, bx, by + bh);
+    g.addColorStop(0, '#8a5a33');
+    g.addColorStop(0.5, '#6b4226');
+    g.addColorStop(1, '#4a2c17');
+    ctx.fillStyle = g;
+    roundRect(bx, by, bw, bh, 14);
+    ctx.fill();
+    // Gold trim.
+    ctx.strokeStyle = 'rgba(230,190,110,0.85)';
+    ctx.lineWidth = 3;
+    roundRect(bx + 6, by + 6, bw - 12, bh - 12, 10);
+    ctx.stroke();
+    // Plaque.
+    ctx.fillStyle = 'rgba(230,190,110,0.9)';
+    ctx.font = 'italic ' + Math.max(12, globe.radius * 0.09) + 'px Georgia';
+    ctx.textAlign = 'center';
+    ctx.fillText('~ a very small winter ~', globe.cx, by + bh * 0.62);
+  }
+
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  // Everything inside the glass.
+  function drawSceneInterior() {
+    const r = globe.radius, cx = globe.cx, cy = globe.cy;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cy, r * 0.96, 0, Math.PI * 2); ctx.clip();
+
+    // Interior night gradient.
+    const g = ctx.createLinearGradient(0, cy - r, 0, cy + r);
+    g.addColorStop(0, '#0e1636');
+    g.addColorStop(1, '#24356e');
+    ctx.fillStyle = g;
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+
+    // Distant hills.
+    hill(cy + r * 0.35, r * 1.4, r * 0.5, '#31427c');
+    hill(cy + r * 0.55, r * 1.9, r * 0.42, '#3c4f92');
+
+    // Ground snow.
+    ctx.fillStyle = '#dfe8fb';
+    ctx.beginPath();
+    ctx.moveTo(cx - r, cy + r);
+    ctx.lineTo(cx - r, cy + r * 0.62);
+    for (let x = -r; x <= r; x += 8) {
+      ctx.lineTo(cx + x, cy + r * 0.62 + Math.sin((x / r) * 3 + 1) * r * 0.03);
+    }
+    ctx.lineTo(cx + r, cy + r);
+    ctx.closePath();
+    ctx.fill();
+
+    // House.
+    drawHouse(cx - r * 0.35, cy + r * 0.58, r * 0.30);
+    // Pine tree.
+    drawTree(cx + r * 0.38, cy + r * 0.60, r * 0.34);
+    // Snowman.
+    drawSnowman(cx + r * 0.05, cy + r * 0.70, r * 0.10);
+
+    // Flakes.
+    for (const f of flakes) {
+      if (f.sparkle) {
+        const a = 0.5 + 0.5 * Math.sin(t * 6 + f.sway * 5);
+        ctx.fillStyle = 'rgba(255,240,190,' + (a * 0.9).toFixed(3) + ')';
+      } else {
+        ctx.fillStyle = 'rgba(245,248,255,0.92)';
+      }
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Glass tint + highlight.
+    const hl = ctx.createRadialGradient(
+      cx - r * 0.4, cy - r * 0.45, r * 0.05,
+      cx - r * 0.4, cy - r * 0.45, r * 1.1);
+    hl.addColorStop(0, 'rgba(255,255,255,0.20)');
+    hl.addColorStop(0.25, 'rgba(255,255,255,0.05)');
+    hl.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = hl;
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+
+    ctx.restore();
+  }
+
+  function hill(yBase, w, h, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(globe.cx - w / 2, yBase + h);
+    ctx.quadraticCurveTo(globe.cx, yBase - h, globe.cx + w / 2, yBase + h);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawHouse(x, y, s) {
+    // Body.
+    ctx.fillStyle = '#5a3b57';
+    ctx.fillRect(x - s * 0.5, y - s * 0.55, s, s * 0.55);
+    // Roof.
+    ctx.fillStyle = '#3a2740';
+    ctx.beginPath();
+    ctx.moveTo(x - s * 0.62, y - s * 0.5);
+    ctx.lineTo(x, y - s * 1.05);
+    ctx.lineTo(x + s * 0.62, y - s * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    // Snow on roof.
+    ctx.strokeStyle = '#eef3ff';
+    ctx.lineWidth = s * 0.12;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x - s * 0.58, y - s * 0.52);
+    ctx.lineTo(x, y - s * 1.02);
+    ctx.lineTo(x + s * 0.58, y - s * 0.52);
+    ctx.stroke();
+    // Warm windows.
+    const glow = 0.75 + 0.25 * Math.sin(t * 2.3);
+    ctx.save();
+    ctx.shadowColor = 'rgba(255,190,90,' + glow + ')';
+    ctx.shadowBlur = s * 0.5;
+    ctx.fillStyle = 'rgba(255,200,110,' + (0.8 + 0.2 * glow) + ')';
+    ctx.fillRect(x - s * 0.32, y - s * 0.42, s * 0.22, s * 0.22);
+    ctx.fillRect(x + s * 0.10, y - s * 0.42, s * 0.22, s * 0.22);
+    ctx.restore();
+    // Door.
+    ctx.fillStyle = '#2c1f33';
+    ctx.fillRect(x - s * 0.08, y - s * 0.28, s * 0.16, s * 0.28);
+  }
+
+  function drawTree(x, y, s) {
+    ctx.fillStyle = '#3d2b1f';
+    ctx.fillRect(x - s * 0.05, y - s * 0.15, s * 0.1, s * 0.2);
+    const tiers = 3;
+    for (let i = 0; i < tiers; i++) {
+      const ty = y - s * (0.15 + i * 0.28);
+      const tw = s * (0.55 - i * 0.13);
+      ctx.fillStyle = i % 2 === 0 ? '#1f4d3a' : '#266149';
+      ctx.beginPath();
+      ctx.moveTo(x - tw, ty);
+      ctx.lineTo(x, ty - s * 0.42);
+      ctx.lineTo(x + tw, ty);
+      ctx.closePath();
+      ctx.fill();
+      // Snow dusting.
+      ctx.strokeStyle = 'rgba(238,243,255,0.85)';
+      ctx.lineWidth = s * 0.045;
+      ctx.beginPath();
+      ctx.moveTo(x - tw * 0.85, ty - s * 0.03);
+      ctx.lineTo(x, ty - s * 0.38);
+      ctx.lineTo(x + tw * 0.85, ty - s * 0.03);
+      ctx.stroke();
+    }
+    // Star.
+    const a = 0.6 + 0.4 * Math.sin(t * 3.1);
+    ctx.save();
+    ctx.shadowColor = 'rgba(255,220,120,' + a + ')';
+    ctx.shadowBlur = s * 0.4;
+    ctx.fillStyle = 'rgba(255,225,140,' + a + ')';
+    ctx.beginPath();
+    ctx.arc(x, y - s * 0.98, s * 0.07, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawSnowman(x, y, s) {
+    ctx.fillStyle = '#f2f6ff';
+    ctx.beginPath(); ctx.arc(x, y, s, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y - s * 1.15, s * 0.68, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y - s * 1.95, s * 0.48, 0, Math.PI * 2); ctx.fill();
+    // Eyes.
+    ctx.fillStyle = '#20242e';
+    ctx.beginPath(); ctx.arc(x - s * 0.16, y - s * 2.02, s * 0.06, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x + s * 0.16, y - s * 2.02, s * 0.06, 0, Math.PI * 2); ctx.fill();
+    // Carrot nose.
+    ctx.fillStyle = '#e8813a';
+    ctx.beginPath();
+    ctx.moveTo(x, y - s * 1.92);
+    ctx.lineTo(x + s * 0.42, y - s * 1.86);
+    ctx.lineTo(x, y - s * 1.82);
+    ctx.closePath();
+    ctx.fill();
+    // Scarf.
+    ctx.strokeStyle = '#c0463f';
+    ctx.lineWidth = s * 0.16;
+    ctx.beginPath();
+    ctx.arc(x, y - s * 1.55, s * 0.42, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.stroke();
+  }
+
+  function drawGlass() {
+    const r = globe.radius, cx = globe.cx, cy = globe.cy;
+    // Rim.
+    ctx.strokeStyle = 'rgba(190,210,255,0.55)';
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+    ctx.lineWidth = 12;
+    ctx.beginPath(); ctx.arc(cx, cy, r - 7, 0, Math.PI * 2); ctx.stroke();
+    // Specular streak.
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = r * 0.06;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 0.82, Math.PI * 1.15, Math.PI * 1.45);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    t += dt;
+
+    // Wind: target drifts with blizzard mode; mouse nudges it; shake kicks it.
+    const baseWind = blizzard ? Math.sin(t * 0.35) * 60 : Math.sin(t * 0.2) * 8;
+    targetWind += ((baseWind) - targetWind) * dt * 0.5;
+    wind += (targetWind - wind) * dt * 2;
+    wind += shakeImpulse;
+    shakeImpulse *= Math.pow(0.02, dt); // fast decay
+    if (mouse.inside) {
+      wind += (mouse.x - globe.cx) * 0.02;
+    }
+
+    // Update flakes.
+    const speedMul = blizzard ? 1.6 : 1.0;
+    for (const f of flakes) {
+      stepFlake(f, dt * speedMul, t, wind, globe);
+      if (!isFiniteFlake(f)) {
+        Object.assign(f, makeFlake(globe)); // rescue any NaN flake
+      }
+      // Recycle flakes that settle near the ground.
+      if (f.y > globe.cy + globe.radius * 0.6) {
+        Object.assign(f, makeFlake(globe));
+      }
+    }
+
+    // Shake jostles every flake.
+    if (shakeImpulse !== 0) {
+      for (const f of flakes) {
+        f.vy -= Math.random() * shakeImpulse * 0.8;
+        f.vx += (Math.random() - 0.5) * shakeImpulse;
+      }
+    }
+
+    drawSky();
+    drawStars();
+    drawMoon();
+    drawSceneInterior();
+    drawGlass();
+    drawBase();
+
+    requestAnimationFrame(frame);
+  }
+
+  // --- Interaction -----------------------------------------------------------
+  document.getElementById('toggleBtn').addEventListener('click', (e) => {
+    blizzard = !blizzard;
+    e.target.textContent = 'blizzard mode: ' + (blizzard ? 'on' : 'off');
+    const target = blizzard ? 900 : 320;
+    while (flakes.length < target) flakes.push(makeFlake(globe));
+    if (flakes.length > target) flakes.length = target;
+  });
+  document.getElementById('shakeBtn').addEventListener('click', () => {
+    shakeImpulse = 90;
+    document.getElementById('caption').textContent = 'brrr!';
+    setTimeout(() => { document.getElementById('caption').textContent = 'let it snow…'; }, 1200);
+  });
+  window.addEventListener('mousemove', (e) => {
+    mouse.x = e.clientX; mouse.y = e.clientY;
+    const d = Math.hypot(e.clientX - globe.cx, e.clientY - globe.cy);
+    mouse.inside = d < globe.radius;
+  });
+  window.addEventListener('resize', resize);
+
+  resize();
+  requestAnimationFrame(frame);
+}
+
+// Export for headless smoke tests (Node).
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { makeFlake, stepFlake, isFiniteFlake };
+}
+</script>
+</body>
+</html>
